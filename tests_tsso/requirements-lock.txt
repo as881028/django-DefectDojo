@@ -1,0 +1,13 @@
+asgiref==3.13.0
+certifi==2026.11.20
+cffi==2.1.1
+charset-normalizer==3.5.3
+cryptography==51.0.1
+Django==5.2.17
+idna==3.21
+mozilla-django-oidc==5.0.2
+pycparser==3.12
+PyJWT==2.15.1
+requests==2.34.2
+sqlparse==0.6.1
+urllib3==2.8.0

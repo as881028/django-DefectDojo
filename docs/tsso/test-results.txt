@@ -1,0 +1,23 @@
+test_default_off_configuration (__main__.OIDCFlow.test_default_off_configuration) ... ok
+test_disabled_and_inactive_denied (__main__.OIDCFlow.test_disabled_and_inactive_denied) ... ok
+test_existing_groups_and_permissions_preserved (__main__.OIDCFlow.test_existing_groups_and_permissions_preserved) ... ok
+test_expired_state_denied (__main__.OIDCFlow.test_expired_state_denied) ... ok
+test_idp_error_and_timeout_denied (__main__.OIDCFlow.test_idp_error_and_timeout_denied) ... ok
+test_invalid_claims_denied (__main__.OIDCFlow.test_invalid_claims_denied) ... ok
+test_invalid_configuration_denied (__main__.OIDCFlow.test_invalid_configuration_denied) ... ok
+test_invalid_signature_denied (__main__.OIDCFlow.test_invalid_signature_denied) ... ok
+test_local_user_and_admin_login_http (__main__.OIDCFlow.test_local_user_and_admin_login_http) ... ok
+test_missing_required_claim_denied (__main__.OIDCFlow.test_missing_required_claim_denied) ... ok
+test_removed_binding_and_inactive_session_revoked (__main__.OIDCFlow.test_removed_binding_and_inactive_session_revoked) ... ok
+test_signed_callback_login_preserves_identity_and_privileges (__main__.OIDCFlow.test_signed_callback_login_preserves_identity_and_privileges) ... ok
+test_wrong_state_and_replay_denied (__main__.OIDCFlow.test_wrong_state_and_replay_denied) ... ok
+test_disabled_and_anonymous_denied (__main__.ProductSurface.test_disabled_and_anonymous_denied) ... ok
+test_editor_ui_and_api_write_require_csrf (__main__.ProductSurface.test_editor_ui_and_api_write_require_csrf) ... ok
+test_scope_still_required_even_with_role (__main__.ProductSurface.test_scope_still_required_even_with_role) ... ok
+test_unassigned_cross_product_and_removed_role_denied (__main__.ProductSurface.test_unassigned_cross_product_and_removed_role_denied) ... ok
+test_viewer_ui_and_api_read_but_no_write (__main__.ProductSurface.test_viewer_ui_and_api_read_but_no_write) ... ok
+
+----------------------------------------------------------------------
+Ran 18 tests in 0.572s
+
+OK

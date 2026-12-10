@@ -123,6 +123,10 @@
                 </div>
             {% endif %}
 
+            {% if TSSO_ENABLED %}
+                <a class="btn btn-default" href="{% url 'oidc_authentication_init' %}">{% trans "Sign in with TSSO" %}</a>
+            {% endif %}
+
             <form method="POST" autocomplete="off"> {% csrf_token %}
                 {% include "dojo/form_fields.html" with form=form %}
 

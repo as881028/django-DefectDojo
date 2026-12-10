@@ -1,0 +1,6 @@
+Running unittests.test_tsso_surface (log: /tmp/dd-test-unittests_test_tsso_surface.log)
+./docker/docker-compose-check.sh: line 3: docker: command not found
+./docker/docker-compose-check.sh: line 4: docker: command not found
+./docker/docker-compose-check.sh: line 5: docker: command not found
+Checking docker compose version
+ is not a supported 'docker compose' version, please upgrade to the minimum supported version: 2.0
