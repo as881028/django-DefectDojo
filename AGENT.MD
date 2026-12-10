@@ -71,7 +71,7 @@ COMPOSE_PROJECT_NAME=defectdojo-tsso-lab bash run-unittest.sh --test-case 'unitt
 - 正式 entrypoint 成功啟動；搭配官方 `defectdojo/defectdojo-nginx:3.6.0`，`/login` HTTP 200、原本密碼欄位存在、OIDC 預設關閉。`pip check` 通過。
 - 官方 nginx digest：`sha256:26e6f63cdfcaa9602e0045cbb88cd101b8dcc56ce3d6a218910912d9d60527c0`。本版沒有新增靜態資產，因此不需要客製 nginx。
 - image 內沒有 local_settings.py、Keycloak realm、測試帳號資料庫或本機密鑰；保留官方必要的內建 fixtures，不包含我們的合成帳號資料。
-- **Docker Hub 尚未發布成功**：實際 push 回 `denied: requested access to the resource is denied`。沒有可驗證的遠端 digest。需要使用者在自己的電腦完成 Docker Hub 正常登入，確認帳號與 repository 可寫。不得讀取或搬運 credential store/token。
+- **Docker Hub 已發布並核實公開可見**：使用者完成官方 Docker 登入後，push 成功；`docker buildx imagetools inspect` 回讀相同 manifest digest：`sha256:e34015c68401ab679d534690b07340b7f4ef058ca5c00975e9695cbc511c1555`。先前 access denied 已解除。
 
 重建範例（Linux shell；只封裝已交付 revision 的程式）：
 
@@ -90,7 +90,7 @@ docker buildx imagetools inspect as881028/defectdojo-django:3.6.0-tsso-4dec4ac6
 ## 明天接手順序
 
 1. 先確認遠端分支、程式 revision 與此文件，保留本機未提交工作；不強推、不部署 Kubernetes、不開 PR。
-2. 如要完成 Docker Hub，先解決上述登入／repository 寫入權限，然後推明確版本 tag 並回讀 digest。
+2. Docker Hub 已完成。可直接 pull 下列已核實版本；若要更新程式，另建新 tag，勿覆蓋這個交付 tag。
 3. 公司 OIDC 尚未接通。向內部管理者取得 issuer、client ID、允許 callback URI、secret 的安全注入方式與穩定 subject 對應；不要假設公司一定直接使用 Keycloak OIDC。
 4. OIDC 與寫入護欄均預設關閉；先在隔離測試開啟 OIDC，綁定普通帳號，以 Authorized Users 分派產品，再做雙向 UI/API 列表及 detail 隔離。保持本機備援登入。
 5. 不把外部 groups/email 當管理員授權。公司程式、設定、secret、真實身分不得帶進公開 repo/image 或雲端。
@@ -98,3 +98,15 @@ docker buildx imagetools inspect as881028/defectdojo-django:3.6.0-tsso-4dec4ac6
 7. 本機 Dojo logout 尚未實作 Keycloak single logout；測試用 prompt=login 強制顯示登入。正式需求需另確認，不能當已完成。
 
 本機試用入口曾為 `http://127.0.0.1:8080`；按 Login 到 Keycloak。合成帳號密碼與 realm secret 刻意不寫入這份公開交接文件。新環境請建立自己的合成帳號及短效密鑰，不複用公司或私人憑證。
+
+## Docker Hub 發布完成補記
+
+公開映像：https://hub.docker.com/r/as881028/defectdojo-django
+
+```bash
+docker pull as881028/defectdojo-django:3.6.0-tsso-4dec4ac6
+# 固定本次已驗證的 registry manifest：
+docker pull as881028/defectdojo-django@sha256:e34015c68401ab679d534690b07340b7f4ef058ca5c00975e9695cbc511c1555
+```
+
+平台 linux/amd64；映像不包含本機 Keycloak realm 或合成帳號。下載映像不會自動取得 SSO 帳號，必須另外設定 IdP 與帳號綁定。此次只發布映像，沒有部署。
