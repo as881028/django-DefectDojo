@@ -1,3 +1,7 @@
+# Fork-specific handoff (read first)
+
+For the user-authorized 3.6.0 OIDC/product-isolation task, read [AGENT.MD](AGENT.MD). Work on as881028/django-DefectDojo feature/tsso-3.6.0; the upstream dev/PR-stack instructions below do not authorize upstream pushes, force pushes, PRs, or deployment for this task.
+
 # DefectDojo Development Guide
 
 ## Branch Check (do this before writing any code)

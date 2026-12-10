@@ -1,0 +1,9 @@
+FROM docker.io/defectdojo/defectdojo-django:3.6.0@sha256:58dffbbc1bd9985b090a2366dfedd331fddf0128f7730fb4190ceaff2cd3b71d
+USER root
+ADD source.tar /app/
+RUN pip install --no-cache-dir -r /app/requirements-tsso.txt && chmod -R u+rwX,go+rX,go-w /app/dojo && test ! -e /app/dojo/settings/local_settings.py
+LABEL org.opencontainers.image.source="https://github.com/as881028/django-DefectDojo" \
+      org.opencontainers.image.revision="4dec4ac696f4d4ee81b71c49479c447ea18a93f0" \
+      org.opencontainers.image.version="3.6.0-tsso-4dec4ac6" \
+      org.opencontainers.image.description="DefectDojo 3.6.0 with opt-in OIDC; no local identity configuration"
+USER 1001
