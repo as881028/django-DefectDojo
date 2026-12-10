@@ -2433,3 +2433,6 @@ configure_tsso(globals(), os.environ)
 
 TSSO_RBAC_POC_ENABLED = False
 TSSO_PRODUCT_ROLES = {}
+# Explicit opt-in enrollment; removing a role must not restore legacy writes.
+TSSO_WRITE_GUARD_ENABLED = False
+TSSO_WRITE_GUARD_USERS = frozenset()

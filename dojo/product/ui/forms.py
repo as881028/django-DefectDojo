@@ -1,3 +1,4 @@
+from crum import get_current_user
 from django import forms
 from django.utils import timezone
 from django.utils.dates import MONTHS
@@ -12,6 +13,7 @@ from dojo.models import (
 )
 from dojo.product.queries import get_authorized_products
 from dojo.product_type.queries import get_authorized_product_types
+from dojo.tsso.write_policy import is_managed
 from dojo.validators import tag_validator
 
 labels = get_labels()
@@ -63,6 +65,13 @@ class ProductForm(forms.ModelForm):
         fields = ["name", "description", "tags", "product_manager", "technical_contact", "team_manager", "prod_type", "sla_configuration", "regulations",
                 "business_criticality", "platform", "lifecycle", "origin", "user_records", "revenue", "external_audience", "enable_product_tag_inheritance",
                 "internet_accessible", "enable_simple_risk_acceptance", "enable_full_risk_acceptance", "disable_sla_breach_notifications"]
+
+    def clean_prod_type(self):
+        value = self.cleaned_data["prod_type"]
+        if is_managed(get_current_user()) and self.instance.pk and value.pk != self.initial["prod_type"]:
+            msg = _("Managed product roles cannot move products between organizations.")
+            raise forms.ValidationError(msg)
+        return value
 
     def clean_tags(self):
         tag_validator(self.cleaned_data.get("tags"))

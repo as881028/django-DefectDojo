@@ -127,3 +127,13 @@ RBAC 走真 HTML/JSON handler，但 Product/queryset 是本地 mock，測試讀�
 5. 真實產品範圍、角色政策、群組 allowlist、手動/SSO grant 共存與撤銷時點。
 6. 若需要全站 RBAC，確認涵蓋 UI/API/import/export/background jobs 的範圍並完成來源模型與遷移，而不是只啟用本 PoC。
 7. 只有將來要 remote 時才需要 GitHub/GitLab namespace 與可見性；目前不需要。
+
+## Windows 產品寫入護欄
+
+正式產品 UI/API 的可選 Viewer/Editor 寫入限制與整合驗收，見 [PRODUCT-WRITE-GUARD.zh-TW.md](PRODUCT-WRITE-GUARD.zh-TW.md)。此限制預設關閉，未涵蓋全站批次與背景寫入。
+
+## 寫入入口查核
+
+本機後續批次、審查與匯入驗收及未覆蓋清單見 [WRITE-ENTRYPOINT-AUDIT.zh-TW.md](WRITE-ENTRYPOINT-AUDIT.zh-TW.md)。
+
+OIDC 啟用時，主要 Login 按鈕直接開始 SSO；帳號密碼登入保留在 Use a local account 區塊。未啟用時維持原登入。

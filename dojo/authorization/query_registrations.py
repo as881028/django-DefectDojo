@@ -38,6 +38,7 @@ from dojo.models import (
     Test_Import,
 )
 from dojo.request_cache import cache_for_request_or_task
+from dojo.tsso.write_policy import is_known_read, is_managed, restrict_product_queryset
 from dojo.vulnerability.models import FindingVulnerabilityReference, Vulnerability
 
 
@@ -135,7 +136,10 @@ def _filter_by_authorized_products(queryset, product_path, permission, user=None
         return queryset
     if _requires_staff(action):
         return queryset.none()
-    return queryset.filter(**{f"{product_path}__id__in": _authorized_product_ids(user)})
+    queryset = queryset.filter(**{f"{product_path}__id__in": _authorized_product_ids(user)})
+    if queryset.model is Risk_Acceptance and is_managed(user) and not is_known_read(permission):
+        return queryset.none()
+    return restrict_product_queryset(queryset, f"{product_path}__id", user, permission, action)
 
 
 # ---------------------------------------------------------------------------
@@ -152,9 +156,10 @@ def _get_authorized_products(permission, user=None):
         return Product.objects.all().order_by("name")
     if _requires_staff(action):
         return Product.objects.none()
-    return Product.objects.filter(
+    queryset = Product.objects.filter(
         Q(authorized_users=user) | Q(prod_type__authorized_users=user),
     ).distinct().order_by("name")
+    return restrict_product_queryset(queryset, "pk", user, permission, action)
 
 
 register_auth_filter("product.get_authorized_products", _get_authorized_products)
@@ -400,7 +405,8 @@ def _get_authorized_findings(permission, queryset=None, user=None):
         return qs
     if _requires_staff(action):
         return qs.none()
-    return qs.filter(test__engagement__product__id__in=_authorized_product_ids(user))
+    qs = qs.filter(test__engagement__product__id__in=_authorized_product_ids(user))
+    return restrict_product_queryset(qs, "test__engagement__product__id", user, permission, action)
 
 
 register_auth_filter("finding.get_authorized_findings", _get_authorized_findings)

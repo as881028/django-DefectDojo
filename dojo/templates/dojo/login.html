@@ -124,9 +124,13 @@
             {% endif %}
 
             {% if TSSO_ENABLED %}
-                <a class="btn btn-default" href="{% url 'oidc_authentication_init' %}">{% trans "Sign in with TSSO" %}</a>
+                <form method="get" action="{% url 'oidc_authentication_init' %}">
+                    <button class="btn btn-primary login-btn" type="submit">{% trans "Login" %}</button>
+                </form>
+                <p class="login-subtitle">{% trans "Sign in with your organization account" %}</p>
             {% endif %}
 
+            {% if TSSO_ENABLED and CLASSIC_AUTH_ENABLED %}<details{% if form.errors %} open{% endif %}><summary>{% trans "Use a local account" %}</summary>{% endif %}
             <form method="POST" autocomplete="off"> {% csrf_token %}
                 {% include "dojo/form_fields.html" with form=form %}
 
@@ -137,7 +141,7 @@
                         </button>
                     </div>
 
-                    <button class="btn btn-primary login-btn" type="submit">{% trans "Login" %}</button>
+                    <button class="btn {% if TSSO_ENABLED %}btn-default{% else %}btn-primary login-btn{% endif %}" type="submit">{% if TSSO_ENABLED %}{% trans "Log in with a local account" %}{% else %}{% trans "Login" %}{% endif %}</button>
 
                     {% if FORGOT_PASSWORD or FORGOT_USERNAME %}
                         <div class="login-links">
@@ -151,6 +155,7 @@
                     {% endif %}
                 {% endif %}
             </form>
+            {% if TSSO_ENABLED and CLASSIC_AUTH_ENABLED %}</details>{% endif %}
         </div>
     </div>
 {% endblock %}
