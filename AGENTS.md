@@ -1,3 +1,7 @@
+# Fork-specific handoff (read first)
+
+For the user-authorized 3.6.0 OIDC/product-isolation task, read [AGENT.MD](AGENT.MD). This fork maintains its custom 3.6.0 release on master; see [the TSSO release guide](docs/tsso/RELEASES.md). The upstream dev/PR-stack instructions below do not authorize upstream pushes, force pushes, PRs, or deployment for this task.
+
 # DefectDojo Development Guide
 
 ## Branch Check (do this before writing any code)

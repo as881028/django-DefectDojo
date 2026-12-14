@@ -1,0 +1,10 @@
+FROM docker.io/as881028/defectdojo-django@sha256:0125c3fca9e323fac215caa93f0b633d35f37b9f401f419f7e34f425152e0029
+USER root
+ADD source.tar /app/
+RUN chmod 0644 /app/dojo/tsso/backend.py /app/dojo/tsso/config.py /app/dojo/tsso/provision.py \
+    && test ! -e /app/dojo/settings/local_settings.py && test ! -e /app/.env
+ARG REVISION
+ARG VERSION
+LABEL org.opencontainers.image.revision="${REVISION}" \
+      org.opencontainers.image.version="${VERSION}"
+USER 1001

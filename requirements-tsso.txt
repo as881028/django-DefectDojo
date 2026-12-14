@@ -1,0 +1,2 @@
+# Optional PoC dependency; install alongside requirements.txt only when enabling TSSO.
+mozilla-django-oidc==5.0.2

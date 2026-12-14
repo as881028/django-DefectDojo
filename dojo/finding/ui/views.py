@@ -105,6 +105,7 @@ from dojo.notifications.helper import create_notification
 from dojo.tags.utils import bulk_add_tags_to_instances
 from dojo.test.queries import get_authorized_tests
 from dojo.test.ui.filters import TestImportFilter, TestImportFindingActionFilter
+from dojo.tsso.write_policy import is_managed
 from dojo.utils import (
     FileIterWrapper,
     Product_Tab,
@@ -1567,7 +1568,7 @@ def request_finding_review(request, fid):
             messages.add_message(request, messages.ERROR, _("This finding is already under review."), extra_tags="alert-danger")
             return HttpResponseRedirect(reverse("view_finding", args=(finding.id,)))
         # Requesting a review on a closed or mitigated finding reopens it, so that needs edit access.
-        if not finding.active or finding.is_mitigated:
+        if is_managed(request.user) or not finding.active or finding.is_mitigated:
             user_has_permission_or_403(request.user, finding, "edit")
         form = ReviewFindingForm(request.POST, finding=finding, user=user)
 

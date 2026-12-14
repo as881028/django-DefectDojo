@@ -19,6 +19,7 @@ def globalize_vars(request):
         "FORGOT_PASSWORD": settings.FORGOT_PASSWORD,
         "FORGOT_USERNAME": settings.FORGOT_USERNAME,
         "CLASSIC_AUTH_ENABLED": settings.CLASSIC_AUTH_ENABLED,
+        "TSSO_ENABLED": getattr(settings, "TSSO_ENABLED", False),
         "DOCUMENTATION_URL": settings.DOCUMENTATION_URL,
         "API_TOKENS_ENABLED": get_behaviour_setting("API_TOKENS_ENABLED"),
         "API_TOKEN_AUTH_ENDPOINT_ENABLED": get_behaviour_setting("API_TOKEN_AUTH_ENDPOINT_ENABLED"),

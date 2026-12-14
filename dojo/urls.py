@@ -295,3 +295,10 @@ if hasattr(settings, "DJANGO_DEBUG_TOOLBAR_ENABLED"):
     if settings.DJANGO_DEBUG_TOOLBAR_ENABLED:
         from debug_toolbar.toolbar import debug_toolbar_urls
         urlpatterns += debug_toolbar_urls()
+
+if getattr(settings, "TSSO_ENABLED", False):
+    urlpatterns += [re_path(rf"^{settings.URL_PREFIX}tsso/", include("dojo.tsso.urls"))]
+
+if getattr(settings, "TSSO_RBAC_POC_ENABLED", False):
+    from dojo.tsso.rbac import product_description
+    urlpatterns += [re_path(rf"^{settings.URL_PREFIX}tsso-rbac/products/(?P<product_id>\d+)/$", product_description)]

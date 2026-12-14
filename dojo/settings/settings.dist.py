@@ -32,6 +32,7 @@ from dojo.notifications.settings import (
 from dojo.notifications.settings import (
     populate_settings as _populate_notifications_settings,
 )
+from dojo.tsso.config import configure as configure_tsso
 
 logger = logging.getLogger(__name__)
 
@@ -2426,3 +2427,13 @@ if DEBUG:
 #########################################################################################################
 # End of Auditlog configuration                                                                          #
 #########################################################################################################
+
+# Optional local TSSO proof of concept; default disabled.
+INSTALLED_APPS = (*INSTALLED_APPS, "dojo.tsso")
+configure_tsso(globals(), os.environ)
+
+TSSO_RBAC_POC_ENABLED = False
+TSSO_PRODUCT_ROLES = {}
+# Explicit opt-in enrollment; removing a role must not restore legacy writes.
+TSSO_WRITE_GUARD_ENABLED = False
+TSSO_WRITE_GUARD_USERS = frozenset()

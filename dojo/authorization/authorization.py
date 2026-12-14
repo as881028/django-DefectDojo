@@ -44,6 +44,7 @@ from dojo.models import (
     Risk_Acceptance,
     Test,
 )
+from dojo.tsso.write_policy import is_known_read, is_managed, product_action_allowed
 
 
 def user_has_configuration_permission(user: Dojo_User, permission: str):
@@ -103,6 +104,8 @@ def user_has_permission(user: Dojo_User, obj: Model, permission) -> bool:
         return True
 
     action = permission_to_action(permission)
+    if is_managed(user) and action == Action.View and not is_known_read(permission):
+        return False
 
     if action == Action.SuperuserOnly:
         return False
@@ -121,6 +124,12 @@ def _user_authorized_for(user: Dojo_User, obj: Model, action: Action) -> bool:
     if obj is None:
         return False
 
+    if is_managed(user) and action != Action.View and not isinstance(
+        obj, (Product, Engagement, Test, Finding, Finding_Group, Endpoint, Languages, App_Analysis),
+    ):
+        # Organization-wide and shared objects have no unambiguous product grant.
+        return False
+
     if isinstance(obj, Product_Type):
         if user.is_staff:
             return True
@@ -129,6 +138,8 @@ def _user_authorized_for(user: Dojo_User, obj: Model, action: Action) -> bool:
     if isinstance(obj, Product):
         if user.is_staff:
             return True
+        if not product_action_allowed(user, obj.pk, action):
+            return False
         # authorized_product_id_set folds direct Product membership AND
         # inherited membership via prod_type into one cached lookup.
         return obj.pk in authorized_product_id_set(user.pk)
