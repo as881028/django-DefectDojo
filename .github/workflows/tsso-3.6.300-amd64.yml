@@ -1,0 +1,180 @@
+name: Validate 3.6.300 TSSO AMD64 release
+on:
+  push:
+    branches: [build/3.6.300-tsso-amd64]
+    paths: [.github/workflows/tsso-3.6.300-amd64.yml]
+permissions:
+  contents: read
+concurrency:
+  group: tsso-3.6.300-amd64-release
+  cancel-in-progress: false
+jobs:
+  source-tag:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Create new source tag and prerelease without overwriting
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: as881028/django-DefectDojo
+        run: |
+          set -euo pipefail
+          tag=3.6.300-tsso-c60f1879
+          sha=c60f1879be555de8a3ad6247f70ed87816cbae76
+          if existing=$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha 2>/dev/null); then
+            test "$existing" = "$sha"
+          else
+            gh api -X POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$sha" >/dev/null
+          fi
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --verify-tag --prerelease --title 'DefectDojo 3.6.300 TSSO' --notes 'Validated custom source based on official 3.6.300. Local ARM64 OIDC/product-isolation and synthetic database upgrade/rollback passed. AMD64 assets appear only after build, smoke and scanning pass. Known libxml2 downstream backport is not scanner-cleared; High findings remain. No company IdP or production deployment validation.'
+          fi
+  amd64:
+    needs: source-tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: write
+    steps:
+      - name: Build and test exact public source on native AMD64
+        shell: bash
+        run: |
+          set -euo pipefail
+          SOURCE=c60f1879be555de8a3ad6247f70ed87816cbae76
+          TAG=3.6.300-tsso-c60f1879
+          REPO=as881028/django-DefectDojo
+          test "$(uname -m)" = x86_64
+          git init src
+          git -C src remote add origin "https://github.com/$REPO.git"
+          git -C src fetch --depth 1 origin "$SOURCE"
+          git -C src checkout --detach FETCH_HEAD
+          cd src
+          mkdir -p build artifacts lab
+          git archive "$SOURCE" dojo manage.py requirements-tsso.txt > build/source.tar
+          docker build --platform linux/amd64 --build-arg REVISION="$SOURCE" -f Dockerfile.tsso-3.6.300 -t candidate:3.6.300 build
+          cat > lab/Dockerfile.test <<'EOF'
+          FROM candidate:3.6.300
+          USER root
+          COPY requirements-dev.txt /tmp/requirements-dev.txt
+          RUN pip install --no-cache-dir -r /tmp/requirements-dev.txt
+          COPY unittests /app/unittests
+          COPY tests /app/tests
+          COPY tests_tsso /app/tests_tsso
+          COPY lab/local_settings.py /app/dojo/settings/local_settings.py
+          USER 1001
+          EOF
+          cat > lab/local_settings.py <<'EOF'
+          import sys
+          from dojo.tsso.config import configure
+          if 'test' in sys.argv:
+              configure(globals(), {'DD_TSSO_ENABLED':'true','DD_TSSO_ISSUER':'https://localhost:9443','DD_TSSO_CLIENT_ID':'synthetic-client','DD_TSSO_CLIENT_SECRET':'synthetic-secret'})
+          EOF
+          python3 - <<'PY'
+          import json,secrets
+          from pathlib import Path
+          cfg={'DD_DATABASE_URL':'postgresql://dojo:synthetic-ci-db@postgres:5432/dojo','DD_CELERY_BROKER_URL':'redis://valkey:6379/0','DD_CACHE_URL':'redis://valkey:6379/1','DD_SECRET_KEY':secrets.token_hex(32),'DD_CREDENTIAL_AES_256_KEY':secrets.token_hex(16),'DD_ALLOWED_HOSTS':'localhost,127.0.0.1,testserver','DD_UWSGI_NUM_OF_PROCESSES':'1','DD_UWSGI_NUM_OF_THREADS':'2'}
+          services={'postgres':{'image':'postgres:18.6-alpine@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b','environment':{'POSTGRES_DB':'dojo','POSTGRES_USER':'dojo','POSTGRES_PASSWORD':'synthetic-ci-db'}},'valkey':{'image':'valkey/valkey:9.1.2-alpine@sha256:48332870af354a799964c0012ae1194a0bf2bf894eb508f945810596dc2d8d11'},'uwsgi':{'image':'candidate:3.6.300-test','environment':cfg},'nginx':{'image':'defectdojo/defectdojo-nginx@sha256:8166790018b9096b643ae882b53a1fafafe22718d56160a0d1ad04a49a39f1bf','environment':{'DD_UWSGI_HOST':'uwsgi','DD_UWSGI_PORT':'3031'}},'worker':{'image':'candidate:3.6.300','environment':cfg,'entrypoint':['celery','-A','dojo','worker','--pool=solo','--concurrency=1','--loglevel=INFO','--queues=release-smoke']}}
+          Path('lab/compose.json').write_text(json.dumps({'services':services}))
+          PY
+          docker build -f lab/Dockerfile.test -t candidate:3.6.300-test .
+          export COMPOSE_FILE="$PWD/lab/compose.json" COMPOSE_PROJECT_NAME=tsso-release-ci
+          docker compose up -d postgres valkey
+          for i in $(seq 1 30); do docker compose exec -T postgres pg_isready -U dojo && break; sleep 2; done
+          docker compose run --rm --entrypoint python uwsgi manage.py migrate --noinput
+          docker compose up -d uwsgi nginx worker
+          bash run-unittest.sh --test-case 'unittests.test_tsso_https_callback unittests.test_tsso_upgrade_visibility unittests.test_tsso_product_write_guard unittests.test_product_authorized_users_api_authz' | tee artifacts/regression.txt
+          docker run --rm --entrypoint python candidate:3.6.300-test /app/tests_tsso/run.py 2>&1 | tee artifacts/oidc-policy.txt
+          docker compose exec -T uwsgi python manage.py makemigrations --check --dry-run
+          docker compose exec -T uwsgi python manage.py shell -c 'from dojo.tasks import celery_status; from django.conf import settings; assert not getattr(settings,"CELERY_TASK_ALWAYS_EAGER",False); assert celery_status.apply_async(queue="release-smoke").get(timeout=30) is True; print("CELERY_QUEUE_PASS")'
+          # Generated synthetic passwords remain only in memory; the HTTP helper prints no credentials.
+          cat > lab/http_smoke.py <<'PY'
+          import datetime as dt
+          import secrets
+          import requests
+          from dojo.models import Dojo_User, Product_Type, Product, Engagement, Test, Test_Type, Finding
+          from rest_framework.authtoken.models import Token
+          from dojo.tsso.models import TSSOIdentity
+          base='http://nginx:8080'
+          headers={'Host':'localhost'}
+          kind=Product_Type.objects.create(name='live-http-synthetic')
+          products=[]
+          findings=[]
+          users=[]
+          now=dt.datetime.now(dt.UTC)
+          for i in range(3):
+           password=secrets.token_urlsafe(24)
+           user=Dojo_User.objects.create_user('live-synthetic-'+str(i),password=password)
+           TSSOIdentity.objects.create(issuer='https://idp.example.invalid',subject='live-'+str(i),user=user)
+           users.append((user,password))
+           if i<2:
+            p=Product.objects.create(name='live-product-'+str(i),description='synthetic',prod_type=kind)
+            p.authorized_users.add(user)
+            e=Engagement.objects.create(name='synthetic',product=p,target_start=now.date(),target_end=now.date())
+            t=Test.objects.create(engagement=e,test_type=Test_Type.objects.get_or_create(name='Generic Findings Import')[0],target_start=now,target_end=now)
+            f=Finding.objects.create(title='live-finding-'+str(i),test=t,severity='Low',active=True,verified=True,reporter=user)
+            products.append(p);findings.append(f)
+          for i,(user,password) in enumerate(users):
+           s=requests.Session();s.headers.update(headers)
+           r=s.get(base+'/login');assert r.status_code==200
+           r=s.post(base+'/login',data={'username':user.username,'password':password,'csrfmiddlewaretoken':s.cookies['csrftoken']},allow_redirects=False)
+           assert r.status_code==302 and '/login' not in r.headers['Location'],('login',r.status_code)
+           for url,items,attr in [('/asset',products,'name'),('/finding/open',findings,'title')]:
+            r=s.get(base+url);assert r.status_code==200,(url,r.status_code)
+            for j,obj in enumerate(items):assert (getattr(obj,attr) in r.text)==(i==j),(i,j,url)
+           token=Token.objects.get_or_create(user=user)[0].key
+           api_headers={**headers,'Authorization':'Token '+token}
+           for url,items in [('/api/v2/products/',products),('/api/v2/assets/',products),('/api/v2/findings/',findings)]:
+            r=requests.get(base+url,headers=api_headers);assert r.status_code==200
+            assert {x['id'] for x in r.json()['results']}==({items[i].pk} if i<2 else set()),(i,url)
+            for j,obj in enumerate(items):
+             r=requests.get(base+url+str(obj.pk)+'/',headers=api_headers)
+             assert r.status_code==(200 if i==j else 404),(i,j,url,r.status_code)
+           assert not user.is_staff and not user.is_superuser
+          print('PASS: nginx HTTP local-login + UI/API isolation, 3 synthetic bound accounts')
+          pw=secrets.token_urlsafe(24)
+          admin=Dojo_User.objects.create_superuser('live-synthetic-admin',password=pw)
+          s=requests.Session();s.headers.update(headers);s.get(base+'/login')
+          r=s.post(base+'/login',data={'username':admin.username,'password':pw,'csrfmiddlewaretoken':s.cookies['csrftoken']},allow_redirects=False)
+          assert r.status_code==302 and '/login' not in r.headers['Location']
+          print('PASS: nginx HTTP local administrator login')
+          PY
+          docker compose cp lab/http_smoke.py uwsgi:/tmp/http_smoke.py
+          docker compose exec -T uwsgi sh -c 'python manage.py shell < /tmp/http_smoke.py' | tee artifacts/http-smoke.txt
+          # Verify the actual release image's entrypoint, without test packages/local_settings.
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p=Path('lab/compose.json');d=json.loads(p.read_text());d['services']['uwsgi']['image']='candidate:3.6.300';p.write_text(json.dumps(d))
+          PY
+          docker compose up -d --no-deps uwsgi
+          sleep 5
+          docker compose exec -T uwsgi python manage.py check
+          docker compose exec -T uwsgi python -c 'import requests; r=requests.get("http://nginx:8080/login",headers={"Host":"localhost"},timeout=15); assert r.status_code==200; assert "name=\"password\"" in r.text; print("CLEAN_RUNTIME_HTTP_PASS")'
+          docker compose exec -T uwsgi python -m pip check
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD/artifacts:/out" aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 image --scanners vuln,secret --format json --output /out/scan.local.json candidate:3.6.300
+          python3 - <<'PY'
+          import json,collections,subprocess
+          from pathlib import Path
+          r=json.loads(Path('artifacts/scan.local.json').read_text());v=[v for r in r.get('Results',[]) for v in r.get('Vulnerabilities',[])];s=sum(len(r.get('Secrets',[])) for r in r.get('Results',[]))
+          summary={'counts':dict(collections.Counter(x['Severity'] for x in v)),'critical':[{'id':x['VulnerabilityID'],'package':x['PkgName'],'installed':x['InstalledVersion'],'fixed':x.get('FixedVersion','')} for x in v if x['Severity']=='CRITICAL'],'secret_findings':s,'note':'libxml2 downstream backport applied; effectiveness not independently security-tested; no scanner suppression.'}
+          Path('artifacts/security-summary.json').write_text(json.dumps(summary,indent=2));print(json.dumps(summary))
+          assert s==0,'Secret findings block release'
+          assert not any(x['Severity']=='CRITICAL' and x.get('FixedVersion') for x in v),'Fixable Critical blocks release'
+          assert all(x['VulnerabilityID']=='CVE-2026-6653' for x in v if x['Severity']=='CRITICAL'),'Unexpected Critical blocks release'
+          i=json.loads(subprocess.check_output(['docker','image','inspect','candidate:3.6.300']))[0]
+          assert i['Architecture']=='amd64'
+          assert i['Config']['Labels']['org.opencontainers.image.revision']=='c60f1879be555de8a3ad6247f70ed87816cbae76'
+          Path('artifacts/IMAGE-MANIFEST.json').write_text(json.dumps({'source_sha':i['Config']['Labels']['org.opencontainers.image.revision'],'image_id':i['Id'],'architecture':i['Architecture'],'os':i['Os']},indent=2))
+          Path('artifacts/scan.local.json').unlink()
+          PY
+          docker save candidate:3.6.300 | gzip > artifacts/defectdojo-3.6.300-amd64.tar.gz
+          (cd artifacts && sha256sum defectdojo-3.6.300-amd64.tar.gz > SHA256SUMS)
+          docker compose down --volumes
+      - name: Publish verified runtime file and sanitized evidence as new release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: as881028/django-DefectDojo
+        run: |
+          gh release upload 3.6.300-tsso-c60f1879 src/artifacts/defectdojo-3.6.300-amd64.tar.gz src/artifacts/SHA256SUMS src/artifacts/IMAGE-MANIFEST.json src/artifacts/security-summary.json src/artifacts/regression.txt src/artifacts/oidc-policy.txt src/artifacts/http-smoke.txt
