@@ -1,0 +1,33 @@
+# syntax=docker/dockerfile:1
+ARG BASE=docker.io/defectdojo/defectdojo-django@sha256:48a156816aa71c331e1c3f0284f307606cb585a9b04309e4df10cc0ef07ddc31
+FROM ${BASE} AS libxml2-build
+USER root
+WORKDIR /build
+ARG DEBIAN_FRONTEND=noninteractive
+ARG DEB_XML_VERSION=2.12.7+dfsg+really2.9.14-2.1+deb13u3
+RUN sed -i 's/^Types: deb$/Types: deb deb-src/; s|^URIs: http://|URIs: https://|' /etc/apt/sources.list.d/debian.sources && \
+    apt-get update && apt-get install -y --no-install-recommends build-essential dpkg-dev fakeroot patch && \
+    apt-get build-dep -y --no-install-recommends "libxml2=${DEB_XML_VERSION}" && \
+    apt-get source "libxml2=${DEB_XML_VERSION}"
+ADD --checksum=sha256:f0f8de7efd6370a8fe39a5c88e9a2ee9350ee2882ccc8aaf8ae8f30fbde34ff4 https://launchpadlibrarian.net/865991247/libxml2_2.9.14+dfsg-1.3ubuntu3.8.debian.tar.xz /build/canonical.tar.xz
+RUN set -eux; tar -xOf canonical.tar.xz debian/patches/CVE-2026-6653.patch > /build/CVE-2026-6653.patch; \
+    cd /build/libxml2-*/; \
+    patch --batch --forward --fuzz=0 -p1 < /build/CVE-2026-6653.patch; \
+    { printf '%s\n\n  * Backport Canonical USN-8456-1 (CVE-2026-6653).\n\n -- DefectDojo downstream build <build@localhost>  Mon, 14 Dec 2026 02:00:00 +0000\n\n' "libxml2 (${DEB_XML_VERSION}+dojo1) trixie; urgency=high"; cat debian/changelog; } > /build/changelog; \
+    cp /build/changelog debian/changelog; \
+    DEB_BUILD_OPTIONS="parallel=4 nocheck" dpkg-buildpackage -b -us -uc; \
+    mkdir /out; cp /build/libxml2_*+dojo1_*.deb /out/libxml2.deb
+FROM ${BASE}
+USER root
+RUN --mount=from=libxml2-build,source=/out,target=/tmp/debs \
+    dpkg -i /tmp/debs/libxml2.deb && dpkg --verify libxml2 && \
+    python -m pip check
+ADD source.tar /app/
+RUN python -m pip install --no-cache-dir -r /app/requirements-tsso.txt && \
+    python -m pip check && \
+    test ! -e /app/dojo/settings/local_settings.py && test ! -e /app/.env && \
+    chown -R root:root /app/dojo && chmod -R u+rwX,go+rX,go-w /app/dojo
+ARG REVISION
+LABEL org.opencontainers.image.revision="${REVISION}" \
+      org.opencontainers.image.version="3.6.300-tsso-candidate"
+USER 1001

@@ -272,13 +272,12 @@ env = environ.FileAwareEnv(
     DD_JIRA_TEMPLATE_ROOT=(str, "dojo/templates/issue-trackers"),
     DD_TEMPLATE_DIR_PREFIX=(str, "dojo/templates/"),
     DD_DUPLICATE_CLUSTER_CASCADE_DELETE=(bool, False),
-    # Enable Rate Limiting for the login page
-    DD_RATE_LIMITER_ENABLED=(bool, False),
     # Account-recovery emails (password reset, forgot username) sent to one address per hour. 0 disables the limit.
     DD_ACCOUNT_RECOVERY_EMAILS_PER_HOUR=(int, 5),
     # A user changing their own email confirms the new address through a link sent to it. Needs a working
     # DD_EMAIL_URL. Off (the default), only an administrator changes a user's email.
     DD_EMAIL_CHANGE_CONFIRMATION_ENABLED=(bool, False),
+    # Login rate limiting: the rate is always counted, and DD_RATE_LIMITER_BLOCK decides whether requests over it are refused.
     # Examples include 5/m 100/h and more https://django-ratelimit.readthedocs.io/en/stable/rates.html#simple-rates
     DD_RATE_LIMITER_RATE=(str, "5/m"),
     # Block the requests after rate limit is exceeded
@@ -679,6 +678,11 @@ READ_ONLY_MODE_RETRY_URLS = (
 )
 READ_ONLY_MODE_RETRY_AFTER_SECONDS = 300
 
+# Scheduled (beat) tasks that keep running while read-only mode is on. Every other scheduled
+# task is skipped when it runs, whenever its message was queued (a beat tick, a retry or an
+# on-demand dispatch). Tasks that are not scheduled still run, including ones already queued.
+READ_ONLY_MODE_ALLOWED_TASKS = ()
+
 AUTH_PASSWORD_VALIDATORS = [
     {
         "NAME": "dojo.user.validators.DojoCommonPasswordValidator",
@@ -704,7 +708,6 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 # https://django-ratelimit.readthedocs.io/en/stable/index.html
-RATE_LIMITER_ENABLED = env("DD_RATE_LIMITER_ENABLED")
 ACCOUNT_RECOVERY_EMAILS_PER_HOUR = env("DD_ACCOUNT_RECOVERY_EMAILS_PER_HOUR")
 EMAIL_CHANGE_CONFIRMATION_ENABLED = env("DD_EMAIL_CHANGE_CONFIRMATION_ENABLED")
 RATE_LIMITER_RATE = env("DD_RATE_LIMITER_RATE")  # Examples include 5/m 100/h and more https://django-ratelimit.readthedocs.io/en/stable/rates.html#simple-rates
@@ -862,6 +865,11 @@ REST_FRAMEWORK = {
     ),
     "DEFAULT_RENDERER_CLASSES": (
         "rest_framework.renderers.JSONRenderer",
+    ),
+    "DEFAULT_PARSER_CLASSES": (
+        "dojo.api_v2.parsers.DojoJSONParser",
+        "rest_framework.parsers.FormParser",
+        "rest_framework.parsers.MultiPartParser",
     ),
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.LimitOffsetPagination",
     "PAGE_SIZE": 25,
@@ -1307,6 +1315,9 @@ HASHCODE_FIELDS_PER_SCANNER = {
     # Matching CycloneDX/SPDX means a VEX statement deduplicates onto the SBOM finding for the same
     # component and CVE, which is exactly how a suppression is meant to land.
     "OpenVEX Scan": ["vuln_id_from_tool", "component_name", "component_version"],
+    # One finding per CVE per Yocto recipe version, keyed the same way as the other component-level
+    # CVE parsers above. The severity and the Yocto status are left out because both change between builds.
+    "Yocto CVE Check": ["vuln_id_from_tool", "component_name", "component_version"],
     # CSAF advisories are per (vulnerability, product), so the same three fields identify a finding.
     "CSAF Scan": ["vuln_id_from_tool", "component_name", "component_version"],
     "SSLyze Scan (JSON)": ["title", "description"],
@@ -1374,6 +1385,7 @@ HASHCODE_FIELDS_PER_SCANNER = {
     # version RANGE and never the installed version, so there is no version to hash.
     "Composer Audit Scan": ["component_name", "vuln_id_from_tool"],
     "pnpm Audit Scan": ["component_name", "component_version", "vuln_id_from_tool"],
+    "CVE Lite CLI Scan": ["component_name", "component_version", "vuln_id_from_tool"],
     "Dotnet Vulnerable Packages Scan": ["component_name", "component_version", "vuln_id_from_tool"],
     "Mix Audit Scan": ["component_name", "component_version", "vuln_id_from_tool"],
     # Copied verbatim from the Socket and Lacework blocks in dojo-pro pro_settings.py. These
@@ -1431,6 +1443,7 @@ HASHCODE_FIELDS_PER_SCANNER = {
     "Elastic Security:Detections - Connectors Import": ["title", "severity", "vuln_id_from_tool"],
     "Action1 Scan": ["title", "severity", "component_name", "component_version"],
     "Datadog Cloud Security": ["title", "severity", "component_name"],
+    "Datadog dd-trace IAST JSON": ["component_name", "vuln_id_from_tool"],
     "Escape - Connectors Import": ["title", "severity", "endpoints"],
     "Rapid7 InsightAppSec - Connectors Import": ["unique_id_from_tool"],
     "Intruder API Import": ["unique_id_from_tool", "title", "severity"],
@@ -1558,6 +1571,12 @@ HASHCODE_FIELDS_PER_SCANNER = {
     # is what every result family assigns to "title" as well.
     "Checkmarx One Scan": ["unique_id_from_tool"],
     "OPF Scan": ["title", "cwe", "severity", "description"],
+    # Neither tool emits a fingerprint in its JSON output. The rule id, the workflow file and
+    # the line identify a finding (the zizmor parser merges results that share all three, as
+    # zizmor reports one per flagged expression); severity is left out because both tools
+    # retune their rules' severities between releases.
+    "zizmor Scan": ["vuln_id_from_tool", "file_path", "line"],
+    "poutine Scan": ["vuln_id_from_tool", "file_path", "line"],
 }
 HASHCODE_FIELDS_PER_SCANNER_SHIPPED = copy.deepcopy(HASHCODE_FIELDS_PER_SCANNER)
 
@@ -1690,6 +1709,7 @@ DEDUPE_ALGO_ENDPOINT_FIELDS = ["host", "path"]
 DEDUPLICATION_ALGORITHM_PER_PARSER = {
     "Composer Audit Scan": DEDUPE_ALGO_HASH_CODE,
     "pnpm Audit Scan": DEDUPE_ALGO_HASH_CODE,
+    "CVE Lite CLI Scan": DEDUPE_ALGO_HASH_CODE,
     "Dotnet Vulnerable Packages Scan": DEDUPE_ALGO_HASH_CODE,
     "Mix Audit Scan": DEDUPE_ALGO_HASH_CODE,
     "Socket - Connectors Import": DEDUPE_ALGO_UNIQUE_ID_FROM_TOOL_OR_HASH_CODE,
@@ -1718,6 +1738,7 @@ DEDUPLICATION_ALGORITHM_PER_PARSER = {
     "Elastic Security:Detections - Connectors Import": DEDUPE_ALGO_UNIQUE_ID_FROM_TOOL_OR_HASH_CODE,
     "Action1 Scan": DEDUPE_ALGO_UNIQUE_ID_FROM_TOOL_OR_HASH_CODE,
     "Datadog Cloud Security": DEDUPE_ALGO_UNIQUE_ID_FROM_TOOL_OR_HASH_CODE,
+    "Datadog dd-trace IAST JSON": DEDUPE_ALGO_HASH_CODE,
     "Escape - Connectors Import": DEDUPE_ALGO_UNIQUE_ID_FROM_TOOL_OR_HASH_CODE,
     "Rapid7 InsightAppSec - Connectors Import": DEDUPE_ALGO_UNIQUE_ID_FROM_TOOL_OR_HASH_CODE,
     "Intruder API Import": DEDUPE_ALGO_HASH_CODE,
@@ -1876,6 +1897,7 @@ DEDUPLICATION_ALGORITHM_PER_PARSER = {
     "httpx Scan": DEDUPE_ALGO_HASH_CODE,
     "Solar Appscreener Scan": DEDUPE_ALGO_HASH_CODE,
     "Gitleaks Scan": DEDUPE_ALGO_HASH_CODE,
+    "Betterleaks Scan": DEDUPE_ALGO_HASH_CODE,
     "pip-audit Scan": DEDUPE_ALGO_HASH_CODE,
     "Nancy Scan": DEDUPE_ALGO_HASH_CODE,
     "Rubocop Scan": DEDUPE_ALGO_HASH_CODE,
@@ -1883,6 +1905,7 @@ DEDUPLICATION_ALGORITHM_PER_PARSER = {
     "CycloneDX Scan": DEDUPE_ALGO_HASH_CODE,
     "SPDX Scan": DEDUPE_ALGO_HASH_CODE,
     "OpenVEX Scan": DEDUPE_ALGO_HASH_CODE,
+    "Yocto CVE Check": DEDUPE_ALGO_HASH_CODE,
     "CSAF Scan": DEDUPE_ALGO_HASH_CODE,
     "SSLyze Scan (JSON)": DEDUPE_ALGO_HASH_CODE,
     "Harbor Vulnerability Scan": DEDUPE_ALGO_HASH_CODE,
@@ -2015,6 +2038,11 @@ DEDUPLICATION_ALGORITHM_PER_PARSER = {
     # The parser builds a stable unique_id_from_tool for every finding (detector, kind, target, path and the
     # certificate or image that tells findings at one path apart), so no hash_code fallback is needed.
     "Early Light Scan": DEDUPE_ALGO_UNIQUE_ID_FROM_TOOL,
+    "zizmor Scan": DEDUPE_ALGO_HASH_CODE,
+    "poutine Scan": DEDUPE_ALGO_HASH_CODE,
+    # unique_id_from_tool is the EyalSec event id, taken verbatim from the export. EyalSec keeps one event per flow
+    # and counts its occurrences, so the id is the same in every export.
+    "EyalSec es-python Scan": DEDUPE_ALGO_UNIQUE_ID_FROM_TOOL,
 }
 DEDUPLICATION_ALGORITHM_PER_PARSER_SHIPPED = copy.deepcopy(DEDUPLICATION_ALGORITHM_PER_PARSER)
 
@@ -2268,6 +2296,7 @@ VULNERABILITY_URLS = {
     "GO-": "https://pkg.go.dev/vuln/",  # e.g. https://pkg.go.dev/vuln/GO-2025-3703
     "GSD-": "https://cvepremium.circl.lu/vuln/",  # e.g. https://cvepremium.circl.lu/vuln/gsd-2021-34715
     "ICSA-": "https://cvepremium.circl.lu/recent/",  # e.g. https://cvepremium.circl.lu/vuln/ICSA-25-317-01
+    "ISTIO-SECURITY-": "https://istio.io/latest/news/security/",  # e.g. https://istio.io/latest/news/security/istio-security-2026-008/
     "JSDSERVER-": "https://jira.atlassian.com/browse/",  # e.g. https://jira.atlassian.com/browse/JSDSERVER-14872
     "JVNDB-": "https://jvndb.jvn.jp/en/contents/",  # e.g. https://jvndb.jvn.jp/en/contents/2025/JVNDB-2025-004079.html
     "KB": "https://support.hcl-software.com/csm?id=kb_article&sysparm_article=",  # e.g. https://support.hcl-software.com/csm?id=kb_article&sysparm_article=KB0108401

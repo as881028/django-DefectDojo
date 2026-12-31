@@ -5,6 +5,11 @@ upstream DefectDojo release. Use the published Django image below; the stock
 upstream Django image does not contain the fork's changes. The NGINX image was
 not modified.
 
+## Local upgrade candidate
+
+See [3.6.300 candidate validation](UPGRADE-3.6.300.md). It is not published; the
+current public image below remains unchanged.
+
 ## Current image
 
 Repository: docker.io/as881028/defectdojo-django (Linux amd64).

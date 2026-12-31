@@ -3,7 +3,7 @@ certifi==2026.11.20
 cffi==2.1.1
 charset-normalizer==3.5.3
 cryptography==51.0.1
-Django==5.2.17
+Django==5.2.20
 idna==3.21
 mozilla-django-oidc==5.0.2
 pycparser==3.12
